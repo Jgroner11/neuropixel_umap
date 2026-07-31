@@ -1,0 +1,17 @@
+.vscode/
+.claude/
+
+# MATLAB
+*.asv
+
+# Python
+__pycache__/
+*.pyc
+
+# Generated data and outputs
+data/
+figures/
+
+# OS
+Thumbs.db
+.DS_Store
