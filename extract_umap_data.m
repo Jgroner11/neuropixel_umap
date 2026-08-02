@@ -46,6 +46,27 @@ assert(all(valid), 'A spike fell outside the expected bin range or had no matchi
 binned_spikes = accumarray([unit_idx(valid), bin_idx(valid)], 1, [n_units, n_bins]);
 
 
+%% Smooth spikes
+
+% Gaussian kernel along the time axis, applied per unit (see README.md)
+sigma_bins = 2;
+kernel_radius = ceil(3 * sigma_bins);
+kernel_x = -kernel_radius:kernel_radius;
+gaussian_kernel = exp(-kernel_x.^2 / (2 * sigma_bins^2));
+gaussian_kernel = gaussian_kernel / sum(gaussian_kernel);
+
+smoothed_spikes = conv2(binned_spikes, gaussian_kernel, 'same');
+
+
+%% Normalize spikes
+
+% Soft normalization per unit (see README.md)
+soft_norm_constant = 5;
+
+unit_range = max(smoothed_spikes, [], 2) - min(smoothed_spikes, [], 2);
+normalized_spikes = smoothed_spikes ./ (unit_range + soft_norm_constant);
+
+
 %% Positions
 
 % Map each video frame to global session time (same pattern as spikes)
@@ -74,5 +95,5 @@ zone_labels(is_in_zone == 0) = 0;
 
 
 %% Export the data
-writematrix(binned_spikes, 'data/binned_spikes.csv');
+writematrix(normalized_spikes, 'data/binned_spikes.csv');
 writematrix(zone_labels, 'data/zone_labels.csv');

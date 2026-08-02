@@ -9,4 +9,4 @@ np_data_reduced = data.np_data_reduced;
 excel = np_data_reduced.excel;
 trials = np_data_reduced.trials;
 units = np_data_reduced.units;
-metadata = np_data_reduced.metadata;
+metadata = np_data_reduced.metadata;    
