@@ -3,7 +3,7 @@ if ~exist('data', 'var')
     data = load('data/np_data_jacob_2026_05_26.mat');
 end
 
-%% Explore
+%% Extract
 np_data_reduced = data.np_data_reduced;
 
 excel = np_data_reduced.excel;
@@ -11,8 +11,11 @@ trials = np_data_reduced.trials;
 units = np_data_reduced.units;
 metadata = np_data_reduced.metadata;
 
-%% Accumulate spikes
+
 bin_size_ms = 100;
+
+
+%% Accumulate spikes
 
 trial_durations = metadata.SelectedTrialDurations;
 session_length_sec = trials.TrialStartGlobalTime(end) + trial_durations(end);
@@ -20,16 +23,27 @@ session_length_sec = trials.TrialStartGlobalTime(end) + trial_durations(end);
 n_bins = ceil(session_length_sec * 1000 / bin_size_ms);
 n_units = height(units);
 
-binned_spikes = zeros([n_units, n_bins]);
+% Concatenate the spikes into a single big list
+global_spike_time = cell(height(trials), 1);
+global_spike_identity = cell(height(trials), 1);
 for trial_id = 1:height(trials)
-    for spike_id = 1:numel(trials.SpikeIdentity{trial_id})
-        spike_time = trials.TrialStartGlobalTime(trial_id) + trials.SpikeTime{trial_id}(spike_id);
-        bin = ceil(spike_time * 1000 / bin_size_ms);
-        spike_unit = find(units.cluster_id == trials.SpikeIdentity{trial_id}(spike_id));
-        
-        binned_spikes(spike_unit, bin) = binned_spikes(spike_unit, bin) + 1;
-    end
+    global_spike_time{trial_id} = trials.SpikeTime{trial_id} + trials.TrialStartGlobalTime(trial_id);
+    global_spike_identity{trial_id} = trials.SpikeIdentity{trial_id};
 end
+all_spike_time = vertcat(global_spike_time{:});
+all_spike_identity = vertcat(global_spike_identity{:});
+
+% identify which bin each spike belongs to
+bin_idx = floor(all_spike_time * 1000 / bin_size_ms) + 1;
+
+% units have id's which do not map to their index position because of
+% missing cluster_ids, so need to convert from the id to an index
+[~, unit_idx] = ismember(all_spike_identity, units.cluster_id);
+
+valid = bin_idx >= 1 & bin_idx <= n_bins & unit_idx > 0;
+assert(all(valid), 'A spike fell outside the expected bin range or had no matching unit');
+
+binned_spikes = accumarray([unit_idx(valid), bin_idx(valid)], 1, [n_units, n_bins]);
 
 
 %% Positions
