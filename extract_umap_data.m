@@ -11,6 +11,19 @@ trials = np_data_reduced.trials;
 units = np_data_reduced.units;
 metadata = np_data_reduced.metadata;
 
+% Estimated port positions (body-center x, y)
+port_positions = [
+     39.9,   88.4;  % Port 1
+    -14.2,   88.3;  % Port 2
+   -136,     82.7;  % Port 3
+    -87,     85.8;  % Port 4
+   -134,    -60.5;  % Port 5
+    -85.8,  -63.1;  % Port 6
+     41,    -61.3;  % Port 7
+    -13.3,  -63.1;  % Port 8
+];
+
+
 %% Add rewarding patch
 
 % Patch = which pair of ports (1-2, 3-4, 5-6, 7-8) is rewarding, by
@@ -35,7 +48,9 @@ trial_durations = metadata.SelectedTrialDurations;
 session_length_sec = trials.TrialStartGlobalTime(end) + trial_durations(end);
 
 n_bins = ceil(session_length_sec * 1000 / bin_size_ms);
-n_units = height(units);
+
+units_filtered = units(ismember(units.group, {'good', 'mua'}), :);
+n_units = height(units_filtered);
 
 % Concatenate the spikes into a single big list
 global_spike_time = cell(height(trials), 1);
@@ -49,13 +64,12 @@ all_spike_identity = vertcat(global_spike_identity{:});
 
 % identify which bin each spike belongs to
 bin_idx = floor(all_spike_time * 1000 / bin_size_ms) + 1;
+assert(all(bin_idx >= 1 & bin_idx <= n_bins), 'A spike fell outside the expected bin range');
 
-% units have id's which do not map to their index position because of
-% missing cluster_ids, so need to convert from the id to an index
-[~, unit_idx] = ismember(all_spike_identity, units.cluster_id);
-
-valid = bin_idx >= 1 & bin_idx <= n_bins & unit_idx > 0;
-assert(all(valid), 'A spike fell outside the expected bin range or had no matching unit');
+% from units filtered out for quality (unit_idx == 0) are expected and
+% simply excluded below, not an error.
+[~, unit_idx] = ismember(all_spike_identity, units_filtered.cluster_id);
+valid = unit_idx > 0;
 
 binned_spikes = accumarray([unit_idx(valid), bin_idx(valid)], 1, [n_units, n_bins]);
 
@@ -98,12 +112,20 @@ y_pos = excel.("Y center")(frame_idx);
 positions = [x_pos, y_pos];
 
 
-%% Zone label per bin
+%% Port label per bin
 
-zone_cols = contains(excel.Properties.VariableNames, 'Zone') & ~contains(excel.Properties.VariableNames, 'Choice');
-zone_data_at_bins = excel{frame_idx, zone_cols};
-[is_in_zone, zone_labels] = max(zone_data_at_bins, [], 2);
-zone_labels(is_in_zone == 0) = 0;
+% Label a bin with its nearest port if within threshold_distance of it,
+% otherwise 0 (no port). Based directly on positions + port_positions,
+% since the excel "In zone" columns were found to be unreliable.
+threshold_distance = 15;
+
+dx = positions(:, 1) - port_positions(:, 1)';
+dy = positions(:, 2) - port_positions(:, 2)';
+distances = sqrt(dx.^2 + dy.^2);
+
+[min_dist, nearest_port] = min(distances, [], 2);
+port_labels = nearest_port;
+port_labels(min_dist >= threshold_distance) = 0;
 
 
 %% Block label per bin
@@ -116,5 +138,5 @@ block_labels = trials.RewardingPatch(bin_trial_row);
 
 %% Export the data
 writematrix(normalized_spikes, 'data/binned_spikes.csv');
-writematrix(zone_labels, 'data/zone_labels.csv');
+writematrix(port_labels, 'data/port_labels.csv');
 writematrix(block_labels, 'data/block_labels.csv');
