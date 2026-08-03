@@ -4,30 +4,31 @@ import pandas as pd
 import umap
 from plotly import graph_objects as go
 
-# --- Color by block ---
-# labels = pd.read_csv('data/block_labels.csv', header=None).to_numpy().ravel().astype(int)
-# label_colors = {
-#     1: '#1f77b4',  # blue
-#     2: '#ff7f0e',  # orange
-#     3: '#2ca02c',  # green
-#     4: '#d62728',  # red
-# }
-# label_names = {b: f"Block {b}" for b in label_colors}
+coloring = 'block'  # 'block' or 'port'
 
-# --- Color by port ---
-labels = pd.read_csv('data/port_labels.csv', header=None).to_numpy().ravel().astype(int)
-label_colors = {
-    0: 'gray',
-    1: '#9ecae1',  # light blue
-    2: '#08519c',  # dark blue
-    3: '#fdae6b',  # light orange
-    4: '#a63603',  # dark orange
-    5: '#a1d99b',  # light green
-    6: '#006d2c',  # dark green
-    7: '#bcbddc',  # light purple
-    8: '#54278f',  # dark purple
-}
-label_names = {p: ("No port" if p == 0 else f"Port {p}") for p in label_colors}
+if coloring == 'block':
+    labels = pd.read_csv('data/block_labels.csv', header=None).to_numpy().ravel().astype(int)
+    label_colors = {
+        1: '#1f77b4',  # blue
+        2: '#ff7f0e',  # orange
+        3: '#2ca02c',  # green
+        4: '#d62728',  # red
+    }
+    label_names = {b: f"Block {b}" for b in label_colors}
+elif coloring == 'port':
+    labels = pd.read_csv('data/port_labels.csv', header=None).to_numpy().ravel().astype(int)
+    label_colors = {
+        0: 'gray',
+        1: '#9ecae1',  # light blue
+        2: '#08519c',  # dark blue
+        3: '#fdae6b',  # light orange
+        4: '#a63603',  # dark orange
+        5: '#a1d99b',  # light green
+        6: '#006d2c',  # dark green
+        7: '#bcbddc',  # light purple
+        8: '#54278f',  # dark purple
+    }
+    label_names = {p: ("No port" if p == 0 else f"Port {p}") for p in label_colors}
 
 point_colors = [label_colors[label] for label in labels]
 
