@@ -11,6 +11,20 @@ trials = np_data_reduced.trials;
 units = np_data_reduced.units;
 metadata = np_data_reduced.metadata;
 
+%% Add rewarding patch
+
+% Patch = which pair of ports (1-2, 3-4, 5-6, 7-8) is rewarding, by
+% SessionTrial block
+rewarding_patch = zeros(height(trials), 1);
+rewarding_patch(trials.SessionTrial >= 1   & trials.SessionTrial <= 80)  = 2; % ports 3,4
+rewarding_patch(trials.SessionTrial >= 81  & trials.SessionTrial <= 160) = 1; % ports 1,2
+rewarding_patch(trials.SessionTrial >= 161 & trials.SessionTrial <= 240) = 4; % ports 7,8
+rewarding_patch(trials.SessionTrial >= 241 & trials.SessionTrial <= 320) = 3; % ports 5,6
+rewarding_patch(trials.SessionTrial >= 321 & trials.SessionTrial <= 400) = 2; % ports 3,4
+rewarding_patch(trials.SessionTrial >= 401)                              = 1; % ports 1,2
+
+trials.RewardingPatch = rewarding_patch;
+
 
 bin_size_ms = 100;
 
@@ -92,8 +106,15 @@ zone_data_at_bins = excel{frame_idx, zone_cols};
 zone_labels(is_in_zone == 0) = 0;
 
 
+%% Block label per bin
+
+% Block = which patch (1-4) is currently rewarding
+[~, bin_trial_row] = ismember(excel.trial_number(frame_idx), trials.SessionTrial);
+block_labels = trials.RewardingPatch(bin_trial_row);
+
 
 
 %% Export the data
 writematrix(normalized_spikes, 'data/binned_spikes.csv');
 writematrix(zone_labels, 'data/zone_labels.csv');
+writematrix(block_labels, 'data/block_labels.csv');
