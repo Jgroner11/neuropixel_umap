@@ -125,15 +125,31 @@ port_labels = nearest_port;
 port_labels(min_dist >= threshold_distance) = 0;
 
 
-%% Block label per bin
+%% Patch label per bin
 
-% Block = which patch (1-4) is currently rewarding
+% Which patch (1-4, i.e. pair of ports) is currently rewarding
 [~, bin_trial_row] = ismember(excel.trial_number(frame_idx), trials.SessionTrial);
-block_labels = trials.RewardingPatch(bin_trial_row);
+patch_labels = trials.RewardingPatch(bin_trial_row);
 
+
+%% Outcome label per bin
+
+% For bins in the final block (trials 401-458): 1 (correct) if that
+% trial's visited port matches the currently-rewarding patch, 2
+% (incorrect) if not. All other bins are 0.
+bin_session_trial = trials.SessionTrial(bin_trial_row);
+in_final_block = bin_session_trial >= 401 & bin_session_trial <= 458;
+
+bin_visited_patch = ceil(trials.Port(bin_trial_row) / 2);
+is_correct = bin_visited_patch == trials.RewardingPatch(bin_trial_row);
+
+outcome_labels = zeros(n_bins, 1);
+outcome_labels(in_final_block & is_correct) = 1;
+outcome_labels(in_final_block & ~is_correct) = 2;
 
 
 %% Export the data
 writematrix(normalized_spikes, 'data/binned_spikes.csv');
 writematrix(port_labels, 'data/port_labels.csv');
-writematrix(block_labels, 'data/block_labels.csv');
+writematrix(patch_labels, 'data/patch_labels.csv');
+writematrix(outcome_labels, 'data/outcome_labels.csv');
