@@ -88,11 +88,8 @@ smoothed_spikes = conv2(binned_spikes, gaussian_kernel, 'same');
 
 %% Normalize spikes
 
-% Soft normalization per unit (see README.md)
-soft_norm_constant = 5;
-
-unit_range = max(smoothed_spikes, [], 2) - min(smoothed_spikes, [], 2);
-normalized_spikes = smoothed_spikes ./ (unit_range + soft_norm_constant);
+% Z-score normalization per unit (see PREPROCESSING.md)
+normalized_spikes = (smoothed_spikes - mean(smoothed_spikes, 2)) ./ std(smoothed_spikes, 0, 2);
 
 
 %% Positions

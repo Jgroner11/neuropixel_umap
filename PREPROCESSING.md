@@ -1,6 +1,6 @@
 # Preprocessing: smoothing and normalization
 
-Before `binned_spikes` (raw spike counts, `n_units x n_bins`) is fed into UMAP, it goes through two steps: Gaussian smoothing along the time axis, then per-unit soft normalization.
+Before `binned_spikes` (raw spike counts, `n_units x n_bins`) is fed into UMAP, it goes through two steps: Gaussian smoothing along the time axis, then per-unit z-score normalization.
 
 ## 1. Gaussian smoothing
 
@@ -16,12 +16,12 @@ $$g(\tau) = \frac{1}{Z} \exp\left(-\frac{\tau^2}{2\sigma^2}\right), \qquad Z = \
 - $\sigma$ is the smoothing bandwidth in bins (`sigma_bins = 2`, i.e. 200 ms at a 100 ms bin size).
 - $Z$ normalizes the kernel so it sums to 1 (a pure weighted average, not a rescaling).
 
-## 2. Soft normalization
+## 2. Z-score normalization
 
-Each smoothed unit is then divided by its own activity range plus a small constant, so units with very different firing rates contribute comparably to distance calculations in UMAP:
+Each smoothed unit is then centered and scaled by its own mean and standard deviation, so units with very different firing rates contribute comparably to distance calculations in UMAP:
 
-$$\tilde{x}_i(t) = \frac{\hat{x}_i(t)}{\left(\max_t \hat{x}_i(t) - \min_t \hat{x}_i(t)\right) + c}$$
+$$\tilde{x}_i(t) = \frac{\hat{x}_i(t) - \mu_i}{\sigma_i}$$
 
-- $c$ is a small constant (`soft_norm_constant = 5`) added to the range, so that near-silent units (with a range close to 0) aren't divided by a near-zero number — which would blow up their noise into artificially large values.
+- $\mu_i$ and $\sigma_i$ are the mean and standard deviation of unit $i$'s smoothed activity across the whole session.
 
-This is the "soft normalization" used in Churchland et al. 2012 (*Nature*, "Neural population dynamics during reaching"), as an alternative to strict z-scoring (`(x - mean) / std`), which doesn't have the same protection for low-firing units.
+This is the standard z-score approach. Note it has less protection than "soft normalization" (dividing by range + a constant, as in Churchland et al. 2012) against near-silent units — a unit with very low variance gets divided by a small $\sigma_i$, which can amplify its noise into large-magnitude values.
