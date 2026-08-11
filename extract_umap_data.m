@@ -117,7 +117,7 @@ labels = table();
 % Label a bin with its nearest port if within threshold_distance of it,
 % otherwise 0 (no port). Based directly on positions + port_positions,
 % since the excel "In zone" columns were found to be unreliable.
-threshold_distance = 3;
+threshold_distance = .5;
 
 dx = positions(:, 1) - port_positions(:, 1)';
 dy = positions(:, 2) - port_positions(:, 2)';
