@@ -24,19 +24,16 @@ port_positions = [
 ];
 
 
-%% Add rewarding patch
+%% Add block structure
 
-% Patch = which pair of ports (1-2, 3-4, 5-6, 7-8) is rewarding, by
-% SessionTrial block
-rewarding_patch = zeros(height(trials), 1);
-rewarding_patch(trials.SessionTrial >= 1   & trials.SessionTrial <= 80)  = 2; % ports 3,4
-rewarding_patch(trials.SessionTrial >= 81  & trials.SessionTrial <= 160) = 1; % ports 1,2
-rewarding_patch(trials.SessionTrial >= 161 & trials.SessionTrial <= 240) = 4; % ports 7,8
-rewarding_patch(trials.SessionTrial >= 241 & trials.SessionTrial <= 320) = 3; % ports 5,6
-rewarding_patch(trials.SessionTrial >= 321 & trials.SessionTrial <= 400) = 2; % ports 3,4
-rewarding_patch(trials.SessionTrial >= 401)                              = 1; % ports 1,2
+% Blocks are contiguous runs of SessionTrial. Each starts at the listed trial
+% and makes one patch (pair of ports) rewarding; the last runs to the end of
+% the session. Patch p covers ports 2p-1 and 2p.
+block_start_trial = [1; 81; 161; 241; 321; 401];
+block_patch       = [2;  1;   4;   3;   2;   1];
 
-trials.RewardingPatch = rewarding_patch;
+trials.Block = discretize(trials.SessionTrial, [block_start_trial; Inf]);
+trials.RewardingPatch = block_patch(trials.Block);
 
 
 bin_size_ms = 100;
@@ -109,8 +106,14 @@ y_pos = excel.("Y center")(frame_idx);
 positions = [x_pos, y_pos];
 
 
-%% Port label per bin
+%% Labels per bin
 
+% One row per bin, in the same bin order as the columns of normalized_spikes.
+% Each block below adds one coloring as a column.
+labels = table();
+
+
+% Port label per bin.
 % Label a bin with its nearest port if within threshold_distance of it,
 % otherwise 0 (no port). Based directly on positions + port_positions,
 % since the excel "In zone" columns were found to be unreliable.
@@ -121,19 +124,17 @@ dy = positions(:, 2) - port_positions(:, 2)';
 distances = sqrt(dx.^2 + dy.^2);
 
 [min_dist, nearest_port] = min(distances, [], 2);
-port_labels = nearest_port;
-port_labels(min_dist >= threshold_distance) = 0;
+labels.port = nearest_port;
+labels.port(min_dist >= threshold_distance) = 0;
 
 
-%% Patch label per bin
-
+% Patch label per bin.
 % Which patch (1-4, i.e. pair of ports) is currently rewarding
 [~, bin_trial_row] = ismember(excel.trial_number(frame_idx), trials.SessionTrial);
-patch_labels = trials.RewardingPatch(bin_trial_row);
+labels.patch = trials.RewardingPatch(bin_trial_row);
 
 
-%% Outcome label per bin
-
+% Outcome label per bin.
 % For bins in the final block (trials 401-458): 1 (correct) if that
 % trial's visited port matches the currently-rewarding patch, 2
 % (incorrect) if not. All other bins are 0.
@@ -143,13 +144,33 @@ in_final_block = bin_session_trial >= 401 & bin_session_trial <= 458;
 bin_visited_patch = ceil(trials.Port(bin_trial_row) / 2);
 is_correct = bin_visited_patch == trials.RewardingPatch(bin_trial_row);
 
-outcome_labels = zeros(n_bins, 1);
-outcome_labels(in_final_block & is_correct) = 1;
-outcome_labels(in_final_block & ~is_correct) = 2;
+labels.outcome = zeros(n_bins, 1);
+labels.outcome(in_final_block & is_correct) = 1;
+labels.outcome(in_final_block & ~is_correct) = 2;
+
+
+% Time in session per bin.
+% Seconds from the start of the session to the bin center.
+labels.time_in_session = bin_times_sec(:);
+
+
+% Time in trial per bin, relative to reward.
+% Negative before the reward was consumed, positive after. Every selected
+% trial has a finite reward time (metadata.NumberOfTrialsWithoutFiniteRewardTime
+% is 0), so no bin is left without a reference point.
+reward_global_time = trials.TrialStartGlobalTime(bin_trial_row) + ...
+    trials.RewardTimeInTrial(bin_trial_row);
+labels.time_to_reward = bin_times_sec(:) - reward_global_time;
+
+
+% Time in block per bin.
+% Seconds since the first trial of the block the bin falls in. Taking the
+% earliest trial start per block does not assume the blocks are contiguous
+% or that every trial number survived selection.
+block_start_time = accumarray(trials.Block, trials.TrialStartGlobalTime, [], @min);
+labels.time_in_block = bin_times_sec(:) - block_start_time(trials.Block(bin_trial_row));
 
 
 %% Export the data
 writematrix(normalized_spikes, 'data/binned_spikes.csv');
-writematrix(port_labels, 'data/port_labels.csv');
-writematrix(patch_labels, 'data/patch_labels.csv');
-writematrix(outcome_labels, 'data/outcome_labels.csv');
+writetable(labels, 'data/labels.csv');
