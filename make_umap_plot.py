@@ -20,7 +20,12 @@ umap_params = dict(
     metric='correlation',
 )
 
-spikes_path = Path('data/binned_spikes.csv')
+# Must match session_path in extract_umap_data.m, which suffixes its exports
+# with this so one session's spikes cannot be paired with another's labels.
+session = 'reduced_np_data_17_05_2026'
+
+spikes_path = Path(f'data/binned_spikes_{session}.csv')
+labels_path = Path(f'data/labels_{session}.csv')
 cache_dir = Path('data/umap_cache')
 
 # Categorical colorings: one explicit color per label value, shown as a legend.
@@ -72,7 +77,7 @@ continuous_scales = {
 is_categorical = coloring in categorical_colors
 
 # One row per bin, one column per coloring
-labels = pd.read_csv('data/labels.csv')[coloring].to_numpy()
+labels = pd.read_csv(labels_path)[coloring].to_numpy()
 
 if is_categorical:
     label_colors = categorical_colors[coloring]
@@ -151,5 +156,5 @@ output_dir = Path('figures/working')
 output_dir.mkdir(parents=True, exist_ok=True)
 
 timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-fig.write_html(output_dir / f'umap_embedding_{timestamp}.html')
+fig.write_html(output_dir / f'umap_{session}_{coloring}_{timestamp}.html')
 

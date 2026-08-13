@@ -1,39 +1,38 @@
-%% Load data (run once)
-if ~exist('data', 'var')
-    data = load('data/np_data_jacob_2026_05_26.mat');
-end
+%% Session
+% One of:
+%   data/reduced_np_data_17_05_2026.mat
+%   data/reduced_np_18_05_2025.mat        (blackout frame says 2026_05_18)
+%   data/reduced_np_data_25_05_2026.mat
+session_path = 'data/reduced_np_data_17_05_2026.mat';
 
-%% Extract
-np_data_reduced = data.np_data_reduced;
+np_data_reduced = load_session(session_path);
 
 excel = np_data_reduced.excel;
 trials = np_data_reduced.trials;
 units = np_data_reduced.units;
 metadata = np_data_reduced.metadata;
 
-% Estimated port positions (body-center x, y)
-port_positions = [
-     39.9,   88.4;  % Port 1
-    -14.2,   88.3;  % Port 2
-   -136,     82.7;  % Port 3
-    -87,     85.8;  % Port 4
-   -134,    -60.5;  % Port 5
-    -85.8,  -63.1;  % Port 6
-     41,    -61.3;  % Port 7
-    -13.3,  -63.1;  % Port 8
-];
+% Port positions (headstage x, y in pixels), averaged over this session's own
+% trials rather than hardcoded: the tracking is in pixels of each session's
+% video frame, so the positions differ from session to session.
+port_positions = compute_port_positions(excel, trials);
 
 
 %% Add block structure
 
-% Blocks are contiguous runs of SessionTrial. Each starts at the listed trial
-% and makes one patch (pair of ports) rewarding; the last runs to the end of
-% the session. Patch p covers ports 2p-1 and 2p.
-block_start_trial = [1; 81; 161; 241; 321; 401];
-block_patch       = [2;  1;   4;   3;   2;   1];
+% Both the block runs below and session_length_sec take the last row to be the
+% last trial of the session.
+assert(issorted(trials.SessionTrial, 'strictascend'), ...
+    'Trials are not in session order, so contiguous blocks cannot be read off');
 
-trials.Block = discretize(trials.SessionTrial, [block_start_trial; Inf]);
-trials.RewardingPatch = block_patch(trials.Block);
+% Which patch (pair of ports) is rewarding, read from the data rather than
+% hardcoded. CorrectBlock is a two-port signature, 10*lower + upper, so 56
+% means ports 5 and 6 pay out, which is patch 3. Patch p covers ports 2p-1
+% and 2p.
+trials.RewardingPatch = ceil(floor(trials.CorrectBlock / 10) / 2);
+
+% Blocks are contiguous runs of the same rewarding pair
+trials.Block = cumsum([1; diff(trials.CorrectBlock) ~= 0]);
 
 
 bin_size_ms = 100;
@@ -46,8 +45,10 @@ session_length_sec = trials.TrialStartGlobalTime(end) + trial_durations(end);
 
 n_bins = ceil(session_length_sec * 1000 / bin_size_ms);
 
-units_filtered = units(ismember(units.group, {'good', 'mua'}), :);
-n_units = height(units_filtered);
+% The export already restricted units to GOOD/MUA and dropped the spikes of
+% everything else (metadata.UnitGroupFilter), so there is no filtering to do
+% here beyond what arrived in the file.
+n_units = height(units);
 
 % Concatenate the spikes into a single big list
 global_spike_time = cell(height(trials), 1);
@@ -63,9 +64,10 @@ all_spike_identity = vertcat(global_spike_identity{:});
 bin_idx = floor(all_spike_time * 1000 / bin_size_ms) + 1;
 assert(all(bin_idx >= 1 & bin_idx <= n_bins), 'A spike fell outside the expected bin range');
 
-% from units filtered out for quality (unit_idx == 0) are expected and
-% simply excluded below, not an error.
-[~, unit_idx] = ismember(all_spike_identity, units_filtered.cluster_id);
+% Kept as a guard rather than a filter: the export should leave no spike
+% without a matching unit (unit_idx == 0), but dropping any that appear is
+% safer than indexing with a zero.
+[~, unit_idx] = ismember(all_spike_identity, units.cluster_id);
 valid = unit_idx > 0;
 
 binned_spikes = accumarray([unit_idx(valid), bin_idx(valid)], 1, [n_units, n_bins]);
@@ -91,9 +93,9 @@ normalized_spikes = (smoothed_spikes - mean(smoothed_spikes, 2)) ./ std(smoothed
 
 %% Positions
 
-% Map each video frame to global session time (same pattern as spikes)
-[~, trial_row] = ismember(excel.trial_number, trials.SessionTrial);
-excel_global_time = trials.TrialStartGlobalTime(trial_row) + excel.frame_time_in_trial;
+% Map each video frame to global session time, dropping frames from trials
+% that did not survive selection
+[excel, excel_global_time] = align_frames(excel, trials);
 
 % Bin center times, in seconds to match excel_global_time
 bin_times_sec = ((1:n_bins) - 0.5) * bin_size_ms / 1000;
@@ -101,8 +103,11 @@ bin_times_sec = ((1:n_bins) - 0.5) * bin_size_ms / 1000;
 % Nearest video frame to each bin center
 frame_idx = interp1(excel_global_time, 1:height(excel), bin_times_sec, 'nearest', 'extrap');
 
-x_pos = excel.("X center")(frame_idx);
-y_pos = excel.("Y center")(frame_idx);
+% Headstage position, in DeepLabCut pixels. Every frame is taken at face
+% value here -- no confidence filtering -- unlike compute_port_positions,
+% which drops low-likelihood frames before averaging.
+x_pos = excel.headstage_x(frame_idx);
+y_pos = excel.headstage_y(frame_idx);
 positions = [x_pos, y_pos];
 
 
@@ -117,7 +122,8 @@ labels = table();
 % Label a bin with its nearest port if within threshold_distance of it,
 % otherwise 0 (no port). Based directly on positions + port_positions,
 % since the excel "In zone" columns were found to be unreliable.
-threshold_distance = .5;
+% In pixels, matching the tracking units.
+threshold_distance = 5;
 
 dx = positions(:, 1) - port_positions(:, 1)';
 dy = positions(:, 2) - port_positions(:, 2)';
@@ -135,14 +141,11 @@ labels.patch = trials.RewardingPatch(bin_trial_row);
 
 
 % Outcome label per bin.
-% For bins in the final block (trials 401-458): 1 (correct) if that
-% trial's visited port matches the currently-rewarding patch, 2
-% (incorrect) if not. All other bins are 0.
-bin_session_trial = trials.SessionTrial(bin_trial_row);
-in_final_block = bin_session_trial >= 401 & bin_session_trial <= 458;
-
-bin_visited_patch = ceil(trials.Port(bin_trial_row) / 2);
-is_correct = bin_visited_patch == trials.RewardingPatch(bin_trial_row);
+% For bins in the final block: 1 (correct) if that trial's choice was
+% correct, 2 if not. All other bins are 0. Correctness comes from the
+% export rather than being recomputed from the visited patch.
+in_final_block = trials.Block(bin_trial_row) == max(trials.Block);
+is_correct = trials.Correctness(bin_trial_row) == "correct";
 
 labels.outcome = zeros(n_bins, 1);
 labels.outcome(in_final_block & is_correct) = 1;
@@ -155,12 +158,14 @@ labels.time_in_session = bin_times_sec(:);
 
 
 % Time in trial per bin, relative to reward.
-% Negative before the reward was consumed, positive after. Every selected
-% trial has a finite reward time (metadata.NumberOfTrialsWithoutFiniteRewardTime
-% is 0), so no bin is left without a reference point.
+% Negative before the reward was consumed, positive after.
 reward_global_time = trials.TrialStartGlobalTime(bin_trial_row) + ...
     trials.RewardTimeInTrial(bin_trial_row);
 labels.time_to_reward = bin_times_sec(:) - reward_global_time;
+
+% On trials where no reward was delivered, RewardTimeInTrial is still finite
+% but marks nothing, so those bins have no reference point to measure from.
+labels.time_to_reward(trials.ReceivedReward(bin_trial_row) == 0) = NaN;
 
 
 % Time in block per bin.
@@ -172,5 +177,9 @@ labels.time_in_block = bin_times_sec(:) - block_start_time(trials.Block(bin_tria
 
 
 %% Export the data
-writematrix(normalized_spikes, 'data/binned_spikes.csv');
-writetable(labels, 'data/labels.csv');
+% Suffixed with the session so a second run cannot overwrite the first, and
+% so make_umap_plot.py cannot pair one session's spikes with another's labels.
+[~, session_name] = fileparts(session_path);
+
+writematrix(normalized_spikes, sprintf('data/binned_spikes_%s.csv', session_name));
+writetable(labels, sprintf('data/labels_%s.csv', session_name));
